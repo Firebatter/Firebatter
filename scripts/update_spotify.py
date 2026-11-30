@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -19,12 +20,23 @@ START = "<!-- SPOTIFY-RECENT:START -->"
 END = "<!-- SPOTIFY-RECENT:END -->"
 
 
+def call(url, data=None, headers=None):
+    req = urllib.request.Request(url, data=data, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")
+        print(f"Spotify API error: HTTP {e.code} for {url}\n{body}")
+        raise
+
+
 def post_token(client_id, client_secret, refresh_token):
     auth = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
     data = urllib.parse.urlencode(
         {"grant_type": "refresh_token", "refresh_token": refresh_token}
     ).encode()
-    req = urllib.request.Request(
+    result = call(
         TOKEN_URL,
         data=data,
         headers={
@@ -32,16 +44,14 @@ def post_token(client_id, client_secret, refresh_token):
             "Content-Type": "application/x-www-form-urlencoded",
         },
     )
-    with urllib.request.urlopen(req) as resp:
-        return json.load(resp)["access_token"]
+    return result["access_token"]
 
 
 def get_recent(access_token):
-    req = urllib.request.Request(
+    result = call(
         RECENT_URL, headers={"Authorization": f"Bearer {access_token}"}
     )
-    with urllib.request.urlopen(req) as resp:
-        return json.load(resp).get("items", [])
+    return result.get("items", [])
 
 
 def main():
@@ -53,6 +63,7 @@ def main():
         return 0
 
     token = post_token(client_id, client_secret, refresh_token)
+    print("Token exchange OK.")
     items = get_recent(token)
     if not items:
         print("No recently played tracks returned; skipping update.")
